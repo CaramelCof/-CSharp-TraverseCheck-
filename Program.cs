@@ -21,7 +21,7 @@ internal static class Program
         TraverseDataset data;
         try
         {
-            data = dataPath is null ? MockData.BuildDataset() : TxtDataReader.Read(dataPath);
+            data = dataPath is null ? MockData.BuildDataset() : CsvDataReader.Read(dataPath);
         }
         catch (Exception ex)
         {
@@ -91,42 +91,90 @@ internal static class Program
         Check("对向较差", Close(edge.DiffMm, 0.0, 1e-6), edge.DiffMm.ToString(Inv));
         Check("对向较差限差", Close(edge.LimitMm, 12.65, 0.01), edge.LimitMm.ToString(Inv));
 
-        var memoryLines = new[]
+        var csvLines = new[]
         {
-            "# 注释行",
-            "H A 1 B 0°00′00″ 180°00′00″",
-            "",
-            "H A 1 C 90°00′00″ 270°00′00″",
-            "E A B 100.0180 100.0190 100.0200 100.0210 90°00′10″ 270°00′14″ 1.5 1.5 90°00′10″ 270°00′06″ 1.5 1.5"
+            "[H]",
+            "测站,测回,目标,盘左,盘右",
+            "J3,1,501,100°00′00″,279°59′59″",
+            "J3,1,A,210°00′00″,30°00′00″",
+            "[E]",
+            "起点,终点,d1,d2,d3,d4,往L,往R,往i,往v,返L,返R,返i,返v",
+            "A,B,100.0180,100.0190,100.0200,100.0210,90°00′10″,270°00′14″,1.5,1.5,90°00′10″,270°00′06″,1.5,1.5"
         };
-        var parsed = TxtDataReader.Parse(memoryLines, "自检");
-        Check("文件解析 H 数量", parsed.Horizontals.Count == 2, parsed.Horizontals.Count.ToString(Inv));
-        Check("文件解析 E 数量", parsed.Edges.Count == 1, parsed.Edges.Count.ToString(Inv));
-        Check("文件 E 平均距离", Close(parsed.Edges[0].Distance.Mean, 100.0195, 1e-12), parsed.Edges[0].Distance.Mean.ToString(Inv));
-        Check("文件 E 往测高差", Close(parsed.Edges[0].ForwardHeightM, 0.00097, 1e-6), parsed.Edges[0].ForwardHeightM.ToString(Inv));
-        Check("文件 E 对向较差", Close(parsed.Edges[0].DiffMm, 0.0, 1e-6), parsed.Edges[0].DiffMm.ToString(Inv));
+        var parsed = CsvDataReader.Parse(csvLines, "自检");
+        Check("CSV 逗号+表头 H/E 数量", parsed.Horizontals.Count == 2 && parsed.Edges.Count == 1,
+            parsed.Horizontals.Count + "/" + parsed.Edges.Count);
+        Check("CSV 距离平均值", Close(parsed.Edges[0].Distance.Mean, 100.0195, 1e-12),
+            parsed.Edges[0].Distance.Mean.ToString(Inv));
+
+        var quotedLines = new[]
+        {
+            "[H]",
+            "\"J3\",\"1\",\"A\",\"100°00′00″\",\"279°59′59″\"",
+            "[E]",
+            "\"A\",\"B\",\"100.0180\",\"100.0190\",\"100.0200\",\"100.0210\",\"90°00′10″\",\"270°00′14″\",\"1.5\",\"1.5\",\"90°00′10″\",\"270°00′06″\",\"1.5\",\"1.5\""
+        };
+        var quoted = CsvDataReader.Parse(quotedLines, "自检");
+        Check("CSV 双引号字段", quoted.Horizontals.Count == 1
+            && quoted.Horizontals[0].Station == "J3"
+            && quoted.Horizontals[0].LeftText == "100°00′00″"
+            && quoted.Horizontals[0].RightText == "279°59′59″",
+            quoted.Horizontals[0].LeftText);
+
+        var semicolonLines = new[]
+        {
+            "[H]",
+            "J3;1;501;100°00′00″;279°59′59″",
+            "[E]",
+            "A;B;100.0180;100.0190;100.0200;100.0210;90°00′10″;270°00′14″;1.5;1.5;90°00′10″;270°00′06″;1.5;1.5"
+        };
+        var semicolon = CsvDataReader.Parse(semicolonLines, "自检");
+        Check("CSV 分号分隔", semicolon.Horizontals.Count == 1
+            && semicolon.Edges.Count == 1
+            && Close(semicolon.Edges[0].Distance.Mean, 100.0195, 1e-12),
+            semicolon.Edges[0].Distance.Mean.ToString(Inv));
 
         bool badThrown = false;
         bool badHasLine = false;
         try
         {
-            TxtDataReader.Parse(new[] { "H A 1 B 0°00′00″" }, "自检");
+            CsvDataReader.Parse(new[] { "[H]", "J3,1,501,100°00′00″" }, "自检");
         }
         catch (FormatException ex)
         {
             badThrown = true;
-            badHasLine = ex.Message.Contains("第 1 行", StringComparison.Ordinal);
+            badHasLine = ex.Message.Contains("第 2 行", StringComparison.Ordinal);
         }
-        Check("参数不足抛 FormatException", badThrown, "未抛出");
-        Check("参数不足消息含行号", badHasLine, "缺少 第 1 行");
+        Check("CSV 缺列抛 FormatException", badThrown, "未抛出");
+        Check("CSV 缺列消息含行号", badHasLine, "缺少 第 2 行");
 
-        var inlineLines = new[]
+        bool beforeThrown = false;
+        bool beforeHasLine = false;
+        try
         {
-            "H A 1 B 0°00′00″ 180°00′00″ # 行内注释",
-            "E A B 100.0180 100.0190 100.0200 100.0210 90°00′10″ 270°00′14″ 1.5 1.5 90°00′10″ 270°00′06″ 1.5 1.5"
+            CsvDataReader.Parse(new[] { "J3,1,501" }, "自检");
+        }
+        catch (FormatException ex)
+        {
+            beforeThrown = true;
+            beforeHasLine = ex.Message.Contains("第 1 行", StringComparison.Ordinal);
+        }
+        Check("CSV 段标记前数据报错", beforeThrown && beforeHasLine, "未抛出或缺少 第 1 行");
+
+        var commentedLines = new[]
+        {
+            "# 注释行",
+            "",
+            "[H]",
+            "测站,测回,目标,盘左,盘右",
+            "J3,1,501,100°00′00″,279°59′59″",
+            "J3,1,A,210°00′00″,30°00′00″",
+            "[E]",
+            "A,B,100.0180,100.0190,100.0200,100.0210,90°00′10″,270°00′14″,1.5,1.5,90°00′10″,270°00′06″,1.5,1.5"
         };
-        var inline = TxtDataReader.Parse(inlineLines, "自检");
-        Check("行内注释 H 可解析", inline.Horizontals.Count == 1, inline.Horizontals.Count.ToString(Inv));
+        var commented = CsvDataReader.Parse(commentedLines, "自检");
+        Check("CSV 注释/空行可解析", commented.Horizontals.Count == 2 && commented.Edges.Count == 1,
+            commented.Horizontals.Count + "/" + commented.Edges.Count);
 
         if (failures.Count == 0)
         {
