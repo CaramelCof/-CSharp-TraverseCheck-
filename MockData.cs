@@ -43,7 +43,8 @@ public static class MockData
         {
             double mean = SideMeanM[i];
             list.Add(new DistanceObs(Points[i], Points[i + 1],
-                mean - 0.0015, mean - 0.0005, mean + 0.0005, mean + 0.0015));
+                Math.Round(mean - 0.0015, 4), Math.Round(mean - 0.0005, 4),
+                Math.Round(mean + 0.0005, 4), Math.Round(mean + 0.0015, 4)));
         }
         return list;
     }
@@ -58,6 +59,14 @@ public static class MockData
             list.Add(new Edge(Points[i], Points[i + 1], distances[i], forward, back));
         }
         return list;
+    }
+
+    public static TraverseDataset BuildDataset()
+    {
+        var distances = BuildDistances();
+        var edges = BuildEdges(distances);
+        var horizontals = BuildHorizontals();
+        return new TraverseDataset("内置模拟数据", horizontals, edges);
     }
 
     public static List<VerticalObs> BuildVerticals(List<Edge> edges)

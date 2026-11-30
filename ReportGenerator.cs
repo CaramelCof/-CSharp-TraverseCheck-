@@ -10,11 +10,13 @@ public class ReportGenerator
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private readonly Processor _processor;
+    private readonly string? _sourceName;
     private string? _cached;
 
-    public ReportGenerator(Processor processor)
+    public ReportGenerator(Processor processor, string? sourceName = null)
     {
         _processor = processor;
+        _sourceName = sourceName;
     }
 
     public string Build()
@@ -23,6 +25,10 @@ public class ReportGenerator
 
         var sb = new StringBuilder();
         sb.AppendLine("导线红外三角高程记录数据处理与检核报告");
+        if (!string.IsNullOrEmpty(_sourceName))
+        {
+            sb.AppendLine("数据源：" + _sourceName);
+        }
         sb.AppendLine("生成时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv));
         sb.AppendLine();
 

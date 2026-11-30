@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 
 namespace TraverseCheck;
@@ -16,14 +16,23 @@ internal static class Program
             return RunSelfTest();
         }
 
-        var distances = MockData.BuildDistances();
-        var edges = MockData.BuildEdges(distances);
-        var horizontals = MockData.BuildHorizontals();
+        string? dataPath = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
 
-        var processor = new Processor(horizontals, distances, edges);
+        TraverseDataset data;
+        try
+        {
+            data = dataPath is null ? MockData.BuildDataset() : TxtDataReader.Read(dataPath);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("读取数据失败：" + ex.Message);
+            return 2;
+        }
+
+        var processor = new Processor(data.Horizontals, data.Distances, data.Edges);
         processor.Run();
 
-        var generator = new ReportGenerator(processor);
+        var generator = new ReportGenerator(processor, data.SourceName);
         Console.Write(generator.Build());
         string path = generator.WriteToFile(Directory.GetCurrentDirectory());
         Console.WriteLine();
@@ -81,6 +90,43 @@ internal static class Program
         Check("返测高差", Close(edge.BackHeightM, -0.00097, 1e-6), edge.BackHeightM.ToString(Inv));
         Check("对向较差", Close(edge.DiffMm, 0.0, 1e-6), edge.DiffMm.ToString(Inv));
         Check("对向较差限差", Close(edge.LimitMm, 12.65, 0.01), edge.LimitMm.ToString(Inv));
+
+        var memoryLines = new[]
+        {
+            "# 注释行",
+            "H A 1 B 0°00′00″ 180°00′00″",
+            "",
+            "H A 1 C 90°00′00″ 270°00′00″",
+            "E A B 100.0180 100.0190 100.0200 100.0210 90°00′10″ 270°00′14″ 1.5 1.5 90°00′10″ 270°00′06″ 1.5 1.5"
+        };
+        var parsed = TxtDataReader.Parse(memoryLines, "自检");
+        Check("文件解析 H 数量", parsed.Horizontals.Count == 2, parsed.Horizontals.Count.ToString(Inv));
+        Check("文件解析 E 数量", parsed.Edges.Count == 1, parsed.Edges.Count.ToString(Inv));
+        Check("文件 E 平均距离", Close(parsed.Edges[0].Distance.Mean, 100.0195, 1e-12), parsed.Edges[0].Distance.Mean.ToString(Inv));
+        Check("文件 E 往测高差", Close(parsed.Edges[0].ForwardHeightM, 0.00097, 1e-6), parsed.Edges[0].ForwardHeightM.ToString(Inv));
+        Check("文件 E 对向较差", Close(parsed.Edges[0].DiffMm, 0.0, 1e-6), parsed.Edges[0].DiffMm.ToString(Inv));
+
+        bool badThrown = false;
+        bool badHasLine = false;
+        try
+        {
+            TxtDataReader.Parse(new[] { "H A 1 B 0°00′00″" }, "自检");
+        }
+        catch (FormatException ex)
+        {
+            badThrown = true;
+            badHasLine = ex.Message.Contains("第 1 行", StringComparison.Ordinal);
+        }
+        Check("参数不足抛 FormatException", badThrown, "未抛出");
+        Check("参数不足消息含行号", badHasLine, "缺少 第 1 行");
+
+        var inlineLines = new[]
+        {
+            "H A 1 B 0°00′00″ 180°00′00″ # 行内注释",
+            "E A B 100.0180 100.0190 100.0200 100.0210 90°00′10″ 270°00′14″ 1.5 1.5 90°00′10″ 270°00′06″ 1.5 1.5"
+        };
+        var inline = TxtDataReader.Parse(inlineLines, "自检");
+        Check("行内注释 H 可解析", inline.Horizontals.Count == 1, inline.Horizontals.Count.ToString(Inv));
 
         if (failures.Count == 0)
         {
